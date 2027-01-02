@@ -17,9 +17,7 @@ Then in the new environment install pyOpenMS-viz.
 
 .. code-block:: bash
 
-   pip install pyopenmsviz --upgrade
-
-After installation the GUI can be launched in the Terminal/Anaconda Prompt using 
+   pip install pyopenms_viz --upgrade
 
 Building from Source
 --------------------
@@ -32,11 +30,11 @@ First clone the repository:
 
         git clone https://github.com/OpenMS/pyopenms_viz.git
 
-Change into the pyopenms-viz directory
+Change into the pyopenms_viz directory
 
 .. code-block:: bash
         
-        cd pyopenms-viz
+        cd pyopenms_viz
 
 Install using pip
 

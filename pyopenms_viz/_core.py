@@ -730,6 +730,8 @@ class SpectrumPlot(BaseMSPlot, ABC):
     ) -> None:
         super().__init__(data, **kwargs)
 
+        self._check_and_aggregate_duplicates()
+
         self.plot()
 
     def load_config(self, **kwargs):
@@ -744,11 +746,17 @@ class SpectrumPlot(BaseMSPlot, ABC):
         super()._check_and_aggregate_duplicates()
 
         if self.reference_spectrum is not None:
-            if self.reference_spectrum[self.known_columns].duplicated().any():
+            intensity_col = self.y
+            group_cols = [col for col in self.known_columns if col != intensity_col]
+            if self.reference_spectrum[group_cols].duplicated().any():
                 if self.aggregate_duplicates:
+                    self.reference_spectrum[intensity_col] = self.reference_spectrum[
+                        intensity_col
+                    ].astype(float)
                     self.reference_spectrum = (
-                        self.reference_spectrum[self.known_columns]
-                        .groupby(self.known_columns)
+                        self.reference_spectrum.groupby(
+                            group_cols, observed=True, dropna=False
+                        )[intensity_col]
                         .sum()
                         .reset_index()
                     )

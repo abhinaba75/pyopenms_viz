@@ -426,6 +426,125 @@ def test_mirror_spectrum_hover_shows_positive_reference_intensity(group_kwargs):
     assert reference_hover == {350.0: 50, 450.0: 80}
 
 
+def _drawn_peaks(out):
+    """Return the drawn (m/z, intensity) peaks as sorted, rounded pairs, for any backend."""
+    backend = pd.options.plotting.backend
+    if backend == "ms_matplotlib":
+        pairs = [
+            (x, y)
+            for line in out.get_lines()
+            for x, y in zip(line.get_xdata(), line.get_ydata())
+            if y != 0
+        ]
+    elif backend == "ms_plotly":
+        pairs = [
+            (x, y)
+            for trace in out.data
+            if trace.y is not None
+            for x, y in zip(trace.x, trace.y)
+            if y != 0
+        ]
+    else:
+        pairs = [
+            (x, y)
+            for renderer in out.renderers
+            if hasattr(renderer, "data_source")
+            for x, y in zip(
+                renderer.data_source.data.get("mz", []),
+                renderer.data_source.data.get("intensity", []),
+            )
+            if y != 0
+        ]
+    return sorted((round(float(x), 4), round(float(y), 4)) for x, y in pairs)
+
+
+def test_spectrum_aggregate_duplicates():
+    """Duplicate m/z peaks are summed when aggregate_duplicates=True (#261)."""
+    data = pd.DataFrame({"mz": [100.0, 300.0, 300.0], "intensity": [20.0, 100.0, 50.0]})
+    out = data.plot(
+        x="mz",
+        y="intensity",
+        kind="spectrum",
+        aggregate_duplicates=True,
+        show_plot=False,
+    )
+    assert _drawn_peaks(out) == [(100.0, 20.0), (300.0, 150.0)]
+
+
+def test_spectrum_duplicate_warning():
+    """Without aggregation, duplicate spectrum peaks warn and are not summed (#261)."""
+    data = pd.DataFrame({"mz": [100.0, 300.0, 300.0], "intensity": [20.0, 100.0, 50.0]})
+    with pytest.warns(UserWarning, match="Duplicate data detected"):
+        out = data.plot(
+            x="mz",
+            y="intensity",
+            kind="spectrum",
+            show_plot=False,
+        )
+    assert _drawn_peaks(out) == [(100.0, 20.0), (300.0, 50.0), (300.0, 100.0)]
+
+
+def test_mirror_spectrum_aggregate_duplicates():
+    """Duplicate peaks are summed in both the main and the reference spectrum (#261)."""
+    data = pd.DataFrame({"mz": [100.0, 300.0, 300.0], "intensity": [20.0, 100.0, 50.0]})
+    reference = pd.DataFrame(
+        {"mz": [150.0, 350.0, 350.0], "intensity": [10.0, 30.0, 70.0]}
+    )
+    out = data.plot(
+        x="mz",
+        y="intensity",
+        kind="spectrum",
+        mirror_spectrum=True,
+        reference_spectrum=reference,
+        aggregate_duplicates=True,
+        show_plot=False,
+    )
+    assert _drawn_peaks(out) == [
+        (100.0, 20.0),
+        (150.0, -10.0),
+        (300.0, 150.0),
+        (350.0, -100.0),
+    ]
+
+
+def test_mirror_spectrum_duplicate_warning():
+    """Duplicate reference peaks warn when aggregate_duplicates is False (#261)."""
+    data = pd.DataFrame({"mz": [100.0, 200.0], "intensity": [20.0, 30.0]})
+    reference = pd.DataFrame({"mz": [150.0, 150.0], "intensity": [10.0, 50.0]})
+    with pytest.warns(UserWarning, match="reference spectrum"):
+        data.plot(
+            x="mz",
+            y="intensity",
+            kind="spectrum",
+            mirror_spectrum=True,
+            reference_spectrum=reference,
+            show_plot=False,
+        )
+
+
+def test_spectrum_aggregate_keeps_annotations():
+    """Aggregating duplicates keeps the peak's ion annotation and colour."""
+    data = pd.DataFrame(
+        {
+            "mz": [100.0, 300.0, 300.0],
+            "intensity": [100.0, 50.0, 70.0],
+            "ion": ["b3+", "y3+", "y3+"],
+        }
+    )
+    out = data.plot(
+        x="mz",
+        y="intensity",
+        kind="spectrum",
+        ion_annotation="ion",
+        annotate_mz=False,
+        annotation_match_peak_color=True,
+        aggregate_duplicates=True,
+        show_plot=False,
+    )
+    assert _drawn_peaks(out) == [(100.0, 100.0), (300.0, 120.0)]
+    assert _annotation_colors(out) == ION_COLORS
+
+
 def test_plotly_mirror_ref_suffix_only_in_legend():
     """The " (ref)" legend suffix must not leak into ion labels or ion colours (#218)."""
     if pd.options.plotting.backend != "ms_plotly":

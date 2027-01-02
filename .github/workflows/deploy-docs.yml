@@ -43,6 +43,60 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.OPENMS_GITHUB_APP_ID }}
+          private-key: ${{ secrets.OPENMS_GITHUB_APP_PRIVATE_KEY }}
+
+      # The gallery notebooks are generated during the docs build and copied to
+      # _build/notebooks/gallery by docs/conf.py. Publish them to gh_pages where
+      # Colab can open them; docs/conf.py adds the matching badges.
+      - name: Publish gallery notebooks to gh_pages
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if [ ! -d _build/notebooks/gallery ]; then
+            echo "::error::No gallery notebooks found in the build"
+            exit 1
+          fi
+
+          # Sparse clone: gh_pages also holds every PR preview, so only fetch notebooks/.
+          git clone --quiet --filter=blob:none --sparse --depth 1 --branch gh_pages \
+            "https://github.com/${GITHUB_REPOSITORY}.git" gh_pages_repo
+          cd gh_pages_repo
+          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git sparse-checkout set notebooks
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # PR previews push to gh_pages too, so retry from the latest head if a
+          # push is rejected while replacing only notebooks/gallery.
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if [ "$attempt" -gt 1 ]; then
+              git fetch --quiet --depth=1 --filter=blob:none origin gh_pages
+              git reset --quiet --hard FETCH_HEAD
+            fi
+            rm -rf notebooks/gallery
+            mkdir -p notebooks
+            cp -r ../_build/notebooks/gallery notebooks/gallery
+            git add -A notebooks/gallery
+            if git diff --cached --quiet; then
+              echo "Gallery notebooks are already up to date"
+              exit 0
+            fi
+            git commit --quiet -m "Update plot gallery notebooks [skip ci]"
+            if git push --quiet origin HEAD:gh_pages; then
+              echo "Published plot gallery notebooks to gh_pages"
+              exit 0
+            fi
+            echo "Push rejected (attempt ${attempt}), retrying on the latest gh_pages"
+            sleep $((attempt * 5 + RANDOM % 10))
+          done
+          echo "::error::Could not publish the plot gallery notebooks to gh_pages"
+          exit 1
+
   # Deploy PR preview using subdirectories in gh_pages
   deploy-preview:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'

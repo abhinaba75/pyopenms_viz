@@ -204,9 +204,63 @@ html_static_path = ["_static"]
 
 numfig = True
 
+GALLERY_BACKENDS = ("ms_matplotlib", "ms_bokeh", "ms_plotly")
+GALLERY_COLAB_URL = (
+    "https://colab.research.google.com/github/OpenMS/pyopenms_viz/"
+    "blob/gh_pages/notebooks/gallery/{backend}/{example}.ipynb"
+)
+COLAB_BADGE = (
+    ".. raw:: html\n\n"
+    '   <a href="{url}" target="_blank">\n'
+    '       <img src="https://colab.research.google.com/assets/colab-badge.svg" '
+    'alt="Open In Colab"/>\n'
+    "   </a>\n"
+)
+
+
+def add_colab_badge(app, docname, source):
+    """Add an Open in Colab badge to each generated gallery example page."""
+    parts = docname.split("/")
+    if (
+        len(parts) == 3
+        and parts[0] == "gallery"
+        and parts[1] in GALLERY_BACKENDS
+        and parts[2] not in ("index", "sg_execution_times")
+    ):
+        backend, example = parts[1], parts[2]
+        url = GALLERY_COLAB_URL.format(backend=backend, example=example)
+        lines = source[0].splitlines(keepends=True)
+        # Put the badge below the page title, like the notebook demos.
+        for i in range(1, len(lines)):
+            title = lines[i - 1].strip()
+            underline = lines[i].strip()
+            if (
+                title
+                and not title.startswith("..")
+                and len(underline) >= 3
+                and set(underline) == {"="}
+            ):
+                lines.insert(i + 1, "\n" + COLAB_BADGE.format(url=url))
+                break
+        source[0] = "".join(lines)
+
+
+def copy_gallery_notebooks(app, exception):
+    """Copy the generated gallery notebooks into the built docs for Colab."""
+    if exception is not None or app.builder.format != "html":
+        return
+    gallery = Path(app.srcdir) / "gallery"
+    notebooks = Path(app.outdir) / "notebooks" / "gallery"
+    for backend in GALLERY_BACKENDS:
+        (notebooks / backend).mkdir(parents=True, exist_ok=True)
+        for notebook in (gallery / backend).glob("*.ipynb"):
+            shutil.copy2(notebook, notebooks / backend / notebook.name)
+
 
 def setup(app):
     app.add_css_file("custom.css")
+    app.connect("source-read", add_colab_badge)
+    app.connect("build-finished", copy_gallery_notebooks)
 
     ########### create custom scripts for each backend #######
     # Iterate over all the files in the folder
